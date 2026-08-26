@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "error": {
+    "code": -32603,
+    "message": "Authentication required to fetch billing data",
+    "data": "Billing data requires auth with grok.com. Run `grok login` to authenticate."
+  }
+}

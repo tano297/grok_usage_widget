@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "config": {
+      "monthlyLimit": { "val": 2000 },
+      "used": { "val": 500 },
+      "onDemandCap": { "val": 0 },
+      "billingPeriodStart": "2026-05-01T00:00:00Z",
+      "billingPeriodEnd": "2026-06-01T00:00:00Z",
+      "history": [
+        {
+          "billingCycle": { "year": 2026, "month": 4 },
+          "includedUsed": { "val": 1800 },
+          "onDemandUsed": { "val": 0 },
+          "totalUsed": { "val": 1800 }
+        }
+      ]
+    },
+    "subscriptionTier": "free"
+  }
+}

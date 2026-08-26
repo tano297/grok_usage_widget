@@ -1,0 +1,17 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "config": {
+      "currentPeriod": {
+        "type": "USAGE_PERIOD_TYPE_WEEKLY",
+        "start": "2026-06-01T00:00:00Z",
+        "end": "2026-06-08T00:00:00Z"
+      },
+      "onDemandCap": {},
+      "onDemandUsed": {},
+      "prepaidBalance": {}
+    },
+    "subscription_tier": "X Premium"
+  }
+}

@@ -1,0 +1,26 @@
+# Swift / SwiftPM
+.build/
+.swiftpm/
+Package.resolved
+
+# Xcode (generated from project.yml)
+*.xcodeproj/
+DerivedData/
+*.xcworkspace/
+*.xcuserstate
+xcuserdata/
+
+# Generated Info.plists
+GrokUsageApp/Info.plist
+GrokUsageWidget/Info.plist
+
+# Machine-specific signing/path files
+GrokUsageWidget/GrokUsageWidget.entitlements
+
+# Local usage snapshots and environment files
+usage.json
+.env
+.env.*
+!.env.example
+
+.DS_Store
