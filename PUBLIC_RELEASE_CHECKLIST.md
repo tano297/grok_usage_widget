@@ -37,5 +37,5 @@ from a fresh clone before making the repository public.
 ## Product and legal
 
 - [ ] Re-test installation from a clean macOS user account.
-- [ ] Confirm the current Grok CLI still supports `_x.ai/billing` over `grok agent stdio`.
+- [ ] Confirm the current Grok CLI still prints usage with `grok usage --json`.
 - [ ] Confirm README, SECURITY.md, and LICENSE still match the shipped behavior.

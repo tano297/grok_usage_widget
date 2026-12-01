@@ -13,7 +13,7 @@ help: ## Show this help
 check: ## Run data-layer checks against synthetic fixtures
 	swift run DataLayerCheck
 
-live: ## Read your live limits through Grok's ACP billing extension
+live: ## Read your live limits through the installed Grok CLI
 	swift run DataLayerCheck --live
 
 install: ## Configure, build, install to /Applications, and launch

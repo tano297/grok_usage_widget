@@ -181,6 +181,50 @@ check(UsageSnapshot.noData(now: now).windows.isEmpty, "no-data state fabricates 
 check(!UsageSnapshot.placeholder(now: now).stale, "gallery placeholder is explicitly fresh")
 equal(UsageSnapshot.placeholder(now: now).planLabel, "SuperGrok", "placeholder plan")
 
+print("grok usage --json (Grok CLI 2.0):")
+func parseCLI(_ name: String) -> UsageSnapshot {
+    try! UsageParser.parseCLIUsage(fixture(name), fetchedAt: now)
+}
+
+func expectCLIFailure(_ name: String, expected: UsageParseError, line: UInt = #line) {
+    do {
+        _ = try UsageParser.parseCLIUsage(fixture(name), fetchedAt: now)
+        check(false, "\(name) is rejected", line: line)
+    } catch let error as UsageParseError {
+        equal(error, expected, "\(name) failure kind", line: line)
+    } catch {
+        check(false, "\(name) uses UsageParseError", line: line)
+    }
+}
+
+let cli = parseCLI("cli_weekly")
+equal(cli.planLabel, "Ultra", "plan passes through")
+equal(cli.windows.count, 2, "weekly pool plus pay-as-you-go")
+equal(cli.windows[0].id, "grok:pool", "same id as the ACP pool, so alert state carries over")
+equal(cli.windows[0].title, "Weekly", "weekly period")
+equal(cli.windows[0].menuLabel, "W", "weekly menu label")
+check(abs(cli.windows[0].bar.percent - 0.42) < 0.0001, "usedPercent is already a percent")
+check(cli.windows[0].bar.resetsAt == parseISODate("2026-06-08T00:00:00Z"), "reset parsed")
+equal(cli.windows[1].title, "Pay-as-you-go", "pay-as-you-go window")
+equal(cli.windows[1].bar.percent, 25, "1250/5000 cents")
+equal(cli.windows[1].detail, "12.50 / 50.00", "pay-as-you-go dollars")
+check(cli.windows[1].menuLabel == nil, "pay-as-you-go stays out of the menu bar beside the pool")
+check(cli.windows[1].bar.resetsAt == nil, "no reset is invented for pay-as-you-go")
+check(!cli.stale && cli.error == nil, "fresh")
+let cliPersisted = String(data: try! encoder.encode(cli), encoding: .utf8)!
+check(!cliPersisted.contains("nobody@example.test"), "ignored email cannot reach snapshot")
+check(!cliPersisted.lowercased().contains("token"), "ignored token cannot reach snapshot")
+
+let cliMonthly = parseCLI("cli_monthly_ms")
+equal(cliMonthly.planLabel, "SuperGrok", "plan label normalized")
+equal(cliMonthly.windows.count, 1, "disabled pay-as-you-go is hidden")
+equal(cliMonthly.windows[0].title, "Monthly", "monthly period")
+equal(cliMonthly.windows[0].bar.percent, 64.5, "monthly percent")
+check(cliMonthly.windows[0].bar.resetsAt == Date(timeIntervalSince1970: 1_767_830_400), "resetsAtMs parsed")
+
+expectCLIFailure("cli_signed_out", expected: .status("not_signed_in"))
+expectCLIFailure("cli_no_limits", expected: .noUsageBars)
+
 print(String(repeating: "-", count: 40))
 if failures == 0 {
     print("ALL CHECKS PASSED")

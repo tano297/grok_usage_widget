@@ -5,19 +5,26 @@
 Grok Usage does not read or store an xAI API key, Grok OAuth token, refresh token, browser
 cookie, Keychain entry, or `~/.grok/auth.json`.
 
-The menu-bar app starts the user's installed `grok agent --no-leader stdio` as a short-lived local
-child process. Grok itself owns authentication and any required xAI communication. This app writes
-three local protocol messages—`initialize`, `initialized`, and `_x.ai/billing`—then reads the
-matching billing response and terminates the process. It never implements login, logout, token
-refresh, or credential mutation.
+The menu-bar app starts the user's installed `grok usage --json` as a short-lived local child
+process with no standard input, reads the one JSON object it prints, and waits for it to exit.
+With a Grok CLI older than 2.0, which has no such command, it starts `grok agent --no-leader stdio`
+instead, writes three local protocol messages—`initialize`, `initialized`, and
+`_x.ai/billing`—then reads the matching billing response and terminates the process. Grok itself
+owns authentication and any required xAI communication. The app never implements login, logout,
+token refresh, or credential mutation.
 
 The child process receives a minimal environment allowlist plus paths needed to find Grok. The
 widget does not receive any process-launch or network capability.
 
-## ACP output boundary
+## CLI and ACP output boundary
 
-Grok's agent can emit unrelated notifications and an initialization response containing local
-machine metadata. The client:
+`grok usage --json` output is decoded into a private raw type that has only the status, plan,
+period, used percent, reset time and pay-as-you-go fields; every other field is ignored. A status
+other than `ok` becomes a fixed, non-sensitive user message. The client reads at most 1 MB and never
+logs, caches, or writes the raw output.
+
+Grok's ACP agent (CLIs older than 2.0) can emit unrelated notifications and an initialization
+response containing local machine metadata. The client:
 
 - discards every message except the responses with the initialize and billing request IDs;
 - uses the initialize response only as a readiness signal;
@@ -55,14 +62,14 @@ The path is generated locally. The widget has no network entitlement and no writ
 
 The menu-bar app must launch the separately installed Grok executable and write the shared
 snapshot. The app target is therefore intentionally not sandboxed. Its source contains no general
-shell runner: the executable and fixed `agent --no-leader stdio` arguments are constructed
+shell runner: the executable and the fixed `usage --json` and `agent --no-leader stdio` arguments are constructed
 internally, and the only configurable executable override is `GROK_BIN` from the launching
 environment.
 
 ## Network and telemetry
 
 This project adds no analytics, crash reporter, third-party SDK, or direct network request. The
-Grok child process may contact xAI to fulfill `_x.ai/billing` and follows the user's installed Grok
+Grok child process may contact xAI to answer `grok usage` or `_x.ai/billing` and follows the user's installed Grok
 version and Grok configuration. Review xAI's Grok Build documentation and policies for that
 behavior.
 

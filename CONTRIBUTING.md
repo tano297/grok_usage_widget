@@ -6,8 +6,8 @@ Thanks for helping improve Grok Usage.
 
 1. Run `make check`.
 2. If UI code changed, generate the Xcode project and build both the app and widget targets.
-3. Keep the ACP client on `initialize` / `initialized` / `_x.ai/billing`. Do not add `session/new`
-   or other conversation methods.
+3. Keep the CLI client on `grok usage --json`, and the fallback ACP client on `initialize` /
+   `initialized` / `_x.ai/billing`. Do not add `session/new` or other conversation methods.
 4. Preserve the parser's whitelist boundary: do not persist a raw response or add broad
    `[String: Any]` storage.
 

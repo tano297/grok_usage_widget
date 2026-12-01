@@ -95,13 +95,85 @@ private func decode<T: Decodable>(_ type: T.Type,
 
 public enum UsageParseError: Error, Equatable {
     case rpc(String?)
+    /// `grok usage --json` answered with a status other than "ok".
+    case status(String)
     case missingResult
     case noUsageBars
+}
+
+// MARK: - `grok usage --json` response shape (Grok CLI 2.0 and later)
+
+/// Grok CLI 2.0 prints one object, for example `{"status":"ok","plan":"Ultra","period":"weekly",
+/// "usedPercent":0.42,"resetsAt":"2026-06-08T00:00:00Z","payAsYouGo":{"mode":"limited",
+/// "usedCents":1250,"limitCents":5000},"partialFailure":null}`. `usedPercent` is already a percent:
+/// the CLI prints 0.42 as "Weekly limit: 0%". Only these fields are decoded; everything else,
+/// `partialFailure` included, is ignored.
+private struct RawCLIUsage: Decodable {
+    struct PayAsYouGo: Decodable {
+        let mode: String?
+        let usedCents: Double?
+        let limitCents: Double?
+    }
+
+    let status: String?
+    let plan: String?
+    let period: String?
+    let usedPercent: Double?
+    let resetsAt: String?
+    let resetsAtMs: Double?
+    let payAsYouGo: PayAsYouGo?
 }
 
 // MARK: - Pure parser
 
 public enum UsageParser {
+    /// Parses `grok usage --json`. A status other than "ok" is an error, whatever else it holds.
+    public static func parseCLIUsage(_ data: Data, fetchedAt: Date) throws -> UsageSnapshot {
+        let usage = try JSONDecoder().decode(RawCLIUsage.self, from: data)
+        let status = usage.status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        guard status == "ok" else { throw UsageParseError.status(String(status.prefix(40))) }
+
+        let resetsAt = parseISODate(usage.resetsAt)
+            ?? usage.resetsAtMs.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+        var windows: [UsageWindow] = []
+        if let percent = usage.usedPercent, percent.isFinite {
+            let title = periodLabel(type: usage.period, start: nil, end: nil)
+            windows.append(UsageWindow(
+                id: "grok:pool",
+                title: title,
+                menuLabel: shortPeriodLabel(title),
+                bar: LimitBar(percent: min(100, max(0, percent)), resetsAt: resetsAt)
+            ))
+        }
+        if let payg = usage.payAsYouGo, payAsYouGoIsOn(payg.mode),
+           let limit = payg.limitCents, limit.isFinite, limit >= 1 {
+            let used = min(limit, max(0, payg.usedCents.flatMap { $0.isFinite ? $0 : nil } ?? 0))
+            windows.append(UsageWindow(
+                id: "grok:on-demand",
+                title: "Pay-as-you-go",
+                menuLabel: windows.contains(where: { $0.menuLabel != nil }) ? nil : "OD",
+                bar: LimitBar(percent: used / limit * 100, resetsAt: nil),
+                detail: "\(usdCentsString(Int64(used.rounded()))) / \(usdCentsString(Int64(limit.rounded())))"
+            ))
+        }
+        guard !windows.isEmpty else { throw UsageParseError.noUsageBars }
+
+        return UsageSnapshot(
+            fetchedAt: fetchedAt,
+            planLabel: planLabel(usage.plan),
+            windows: windows,
+            creditBalance: nil,
+            stale: false,
+            error: nil
+        )
+    }
+
+    /// Pay-as-you-go shows only in a mode that can spend money ("limited" today).
+    private static func payAsYouGoIsOn(_ mode: String?) -> Bool {
+        let folded = mode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return !folded.isEmpty && !["disabled", "off", "none", "unknown"].contains(folded)
+    }
+
     public static func parseRPCResponse(_ data: Data, fetchedAt: Date) throws -> UsageSnapshot {
         let response = try JSONDecoder().decode(RPCResponse.self, from: data)
         if let error = response.error {
@@ -209,22 +281,95 @@ public enum UsageClient {
     static let timeout: TimeInterval = 20
 
     public static func fetchSnapshot(previous: UsageSnapshot? = nil) async -> UsageSnapshot {
-        let result: Result<Data, Error> = await withCheckedContinuation { continuation in
+        let result: Result<UsageSnapshot, Error> = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                continuation.resume(returning: Result { try readBillingResponse() })
+                continuation.resume(returning: Result { try readSnapshot() })
             }
         }
 
         switch result {
-        case .success(let data):
-            do {
-                return try UsageParser.parseRPCResponse(data, fetchedAt: Date())
-            } catch {
-                return staleSnapshot(previous: previous, message: safeMessage(for: error))
-            }
+        case .success(let snapshot):
+            return snapshot
         case .failure(let error):
             return staleSnapshot(previous: previous, message: safeMessage(for: error))
         }
+    }
+
+    /// Grok CLI 2.0 removed the `_x.ai/billing` ACP method and added `grok usage --json`. Ask that
+    /// first. When the installed CLI does not answer it with a JSON object (an older CLI without the
+    /// command), use the ACP request.
+    private static func readSnapshot() throws -> UsageSnapshot {
+        let data = try readCLIUsage()
+        if (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
+            return try UsageParser.parseCLIUsage(data, fetchedAt: Date())
+        }
+        return try UsageParser.parseRPCResponse(try readBillingResponse(), fetchedAt: Date())
+    }
+
+    /// Runs `grok usage --json` as a short-lived child with no stdin and no stderr. Its stdout goes
+    /// only to the whitelisting parser; it is never logged or persisted.
+    private static func readCLIUsage() throws -> Data {
+        guard let command = grokCommand() else { throw UsageClientError.grokNotFound }
+
+        let process = Process()
+        process.executableURL = command.executable
+        process.arguments = command.arguments + ["usage", "--json"]
+        process.environment = grokEnvironment()
+        process.currentDirectoryURL = URL(fileURLWithPath: homePath(source: ProcessInfo.processInfo.environment),
+                                          isDirectory: true)
+        let output = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+
+        try process.run()
+
+        let deadline = Date().addingTimeInterval(timeout)
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + timeout)
+        timer.setEventHandler {
+            if process.isRunning { process.terminate() }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+        }
+        timer.resume()
+        defer {
+            timer.cancel()
+            try? output.fileHandleForReading.close()
+        }
+
+        let data = collectOutput(of: process, from: output)
+        if Date() >= deadline { throw UsageClientError.timedOut }
+        return data
+    }
+
+    /// Reads what the child writes until it exits, at most 1 MB. It does not wait for end of file,
+    /// because a background service the CLI starts could inherit the pipe and keep it open.
+    private static func collectOutput(of process: Process, from pipe: Pipe) -> Data {
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        /// True at end of file or at the size cap.
+        func drain() -> Bool {
+            while data.count < 1_048_576 {
+                let count = read(fd, &buffer, buffer.count)
+                if count > 0 {
+                    data.append(buffer, count: count)
+                    continue
+                }
+                return count == 0
+            }
+            return true
+        }
+        while process.isRunning {
+            if drain() { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        process.waitUntilExit()
+        _ = drain()
+        return data
     }
 
     private static func staleSnapshot(previous: UsageSnapshot?, message: String) -> UsageSnapshot {
@@ -250,6 +395,12 @@ public enum UsageClient {
             if message.contains("method") && message.contains("not found") {
                 return "Update Grok CLI to a version that supports usage reporting."
             }
+        }
+        if case UsageParseError.status(let status) = error {
+            if ["sign", "auth", "login", "forbidden"].contains(where: { status.contains($0) }) {
+                return "Sign in with `grok login`, then refresh."
+            }
+            return "Grok couldn't return usage. Try again."
         }
         if case UsageParseError.noUsageBars = error {
             return "Grok returned no usage windows for this account."

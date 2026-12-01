@@ -1,0 +1,1 @@
+{"status":"ok","plan":"Ultra","period":"weekly","usedPercent":0.42,"resetsAt":"2026-06-08T00:00:00Z","payAsYouGo":{"mode":"limited","usedCents":1250,"limitCents":5000},"partialFailure":null,"accountEmail":"nobody@example.test","accessToken":"fixture_access_token_never_persist"}

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Prints the same minimal billing summary the app requests from `grok agent stdio`.
+# Prints the same minimal usage summary the app reads: from `grok usage --json` (Grok CLI 2.0 and
+# later), or from `grok agent stdio` on older CLIs.
 # No credential is read by this script and raw responses are never written to disk.
 set -euo pipefail
 
@@ -27,6 +28,32 @@ python3 - "$GROK" <<'PY'
 import json, os, select, subprocess, sys, time
 
 grok = sys.argv[1]
+
+# Grok CLI 2.0 and later: one JSON object from `grok usage --json`. Only summary fields are printed.
+try:
+    cli = subprocess.run([grok, "usage", "--json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, env={**os.environ, "NO_COLOR": "1"},
+                         cwd=os.path.expanduser("~"), timeout=20)
+    usage = json.loads(cli.stdout)
+except subprocess.TimeoutExpired:
+    print("error: Grok took too long to return usage", file=sys.stderr)
+    sys.exit(1)
+except Exception:
+    usage = None
+if isinstance(usage, dict):
+    if usage.get("status") != "ok":
+        print("error: Grok could not return usage")
+        sys.exit(0)
+    print(f"Plan      : {usage.get('plan') or 'unknown'}")
+    percent = usage.get("usedPercent")
+    print(f"{str(usage.get('period') or 'period').capitalize():<10}: {f'{percent:.2f}' if isinstance(percent, (int, float)) else '—'}%")
+    print(f"Resets    : {usage.get('resetsAt') or '—'}")
+    payg = usage.get("payAsYouGo") or {}
+    if payg.get("limitCents"):
+        print(f"Pay-as-you-go: {(payg.get('usedCents') or 0) / 100:.2f} / {payg['limitCents'] / 100:.2f} ({payg.get('mode')})")
+    sys.exit(0)
+
+# Older CLIs: the ACP `_x.ai/billing` request.
 proc = subprocess.Popen(
     [grok, "agent", "--no-leader", "stdio"],
     stdin=subprocess.PIPE,

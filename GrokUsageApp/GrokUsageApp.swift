@@ -178,7 +178,7 @@ struct MenuContent: View {
                 .buttonStyle(.plain)
             }
 
-            Text("Uses Grok Build’s local ACP agent and updates every \(Int(agent.refreshInterval / 60)) min. Tap ↻ on the widget for an instant refresh.")
+            Text("Uses the Grok CLI and updates every \(Int(agent.refreshInterval / 60)) min. Tap ↻ on the widget for an instant refresh.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

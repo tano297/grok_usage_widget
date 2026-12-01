@@ -1,0 +1,1 @@
+{"status":"ok","plan":"super_grok","period":"monthly","usedPercent":64.5,"resetsAtMs":1767830400000,"payAsYouGo":{"mode":"disabled","usedCents":0,"limitCents":5000},"partialFailure":{"what":"pay-as-you-go"}}
